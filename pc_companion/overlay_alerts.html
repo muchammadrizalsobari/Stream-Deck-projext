@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>YT Stream Deck — TikTok Follow & Subscribe Alert Overlay</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: transparent !important;
+      font-family: "Segoe UI", "Inter", system-ui, sans-serif;
+    }
+    #stage {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    #alert-card {
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      max-width: 520px;
+      padding: 18px 24px 20px;
+      border-radius: 22px;
+      background: linear-gradient(155deg, rgba(13, 18, 32, 0.92), rgba(0, 71, 171, 0.88));
+      border: 2.5px solid #3B82F6;
+      box-shadow: 0 12px 36px rgba(0, 71, 171, 0.55), 0 0 22px rgba(59, 130, 246, 0.45);
+      color: #FFFFFF;
+      opacity: 0;
+      transform: translateY(20px) scale(0.88);
+      will-change: opacity, transform;
+    }
+    #alert-card.visible {
+      display: flex;
+      animation: alertPopIn 320ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+    #alert-card.fading {
+      opacity: 0 !important;
+      transform: translateY(-10px) scale(0.95) !important;
+    }
+    @keyframes alertPopIn {
+      from { opacity: 0; transform: translateY(22px) scale(0.86); }
+      to   { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    #badge {
+      display: inline-block;
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 1.4px;
+      text-transform: uppercase;
+      padding: 4px 12px;
+      border-radius: 999px;
+      background: #0047AB;
+      border: 1px solid #60A5FA;
+      color: #E0F2FE;
+      margin-bottom: 12px;
+    }
+    #badge.subscribe {
+      background: #B45309;
+      border-color: #FCD34D;
+      color: #FEF3C7;
+    }
+    #media-wrap {
+      width: 240px;
+      height: 180px;
+      border-radius: 16px;
+      overflow: hidden;
+      background: rgba(0, 0, 0, 0.35);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 12px;
+    }
+    #alert-img {
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+      display: none;
+    }
+    #fallback-icon {
+      font-size: 64px;
+      animation: pulseBeat 1s ease-in-out infinite;
+    }
+    @keyframes pulseBeat {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.14); }
+    }
+    #alert-user {
+      font-size: 26px;
+      font-weight: 900;
+      color: #93C5FD;
+      text-shadow: 0 2px 10px rgba(0, 0, 0, 0.6);
+      margin-bottom: 4px;
+    }
+    #alert-msg {
+      font-size: 18px;
+      font-weight: 700;
+      color: #FFFFFF;
+      text-shadow: 0 2px 8px rgba(0, 0, 0, 0.65);
+    }
+  </style>
+</head>
+<body>
+  <div id="stage">
+    <div id="alert-card">
+      <div id="badge">NEW FOLLOWER</div>
+      <div id="media-wrap">
+        <img id="alert-img" alt="Alert GIF" />
+        <div id="fallback-icon">💙</div>
+      </div>
+      <div id="alert-user">@penonton</div>
+      <div id="alert-msg">baru saja Follow!</div>
+    </div>
+  </div>
+  <audio id="alert-audio" preload="auto"></audio>
+
+  <script>
+    const card = document.getElementById("alert-card");
+    const badge = document.getElementById("badge");
+    const imgEl = document.getElementById("alert-img");
+    const fallbackEl = document.getElementById("fallback-icon");
+    const userEl = document.getElementById("alert-user");
+    const msgEl = document.getElementById("alert-msg");
+    const audioEl = document.getElementById("alert-audio");
+
+    const queue = [];
+    let isPlaying = false;
+
+    function processQueue() {
+      if (isPlaying || queue.length === 0) return;
+      isPlaying = true;
+      const item = queue.shift();
+      showAlert(item);
+    }
+
+    function showAlert(item) {
+      const durationMs = Math.max(1200, Number(item.durationMs) || 3000);
+      const fadeOutMs = Math.min(durationMs - 400, Math.max(200, Number(item.fadeOutMs) || 700));
+      const holdBeforeFade = Math.max(400, durationMs - fadeOutMs);
+
+      const isSub = item.kind === "subscribe";
+      badge.textContent = isSub ? "NEW SUBSCRIBER" : "NEW FOLLOWER";
+      badge.className = isSub ? "subscribe" : "";
+      userEl.textContent = item.username || "Penonton";
+      msgEl.textContent = item.message || "baru saja Follow!";
+
+      if (item.imageUrl) {
+        imgEl.src = item.imageUrl;
+        imgEl.style.display = "block";
+        fallbackEl.style.display = "none";
+      } else {
+        imgEl.removeAttribute("src");
+        imgEl.style.display = "none";
+        fallbackEl.textContent = isSub ? "⭐" : "💙";
+        fallbackEl.style.display = "block";
+      }
+
+      if (item.soundUrl) {
+        try {
+          audioEl.pause();
+          audioEl.currentTime = 0;
+          audioEl.src = item.soundUrl;
+          audioEl.volume = Math.max(0, Math.min(1, Number(item.volume ?? 0.9)));
+          audioEl.play().catch(() => {});
+        } catch (_) {}
+      }
+
+      card.style.transition = "";
+      card.classList.remove("fading", "visible");
+      void card.offsetWidth; // paksa reflow agar animasi pop-in jalan ulang
+      card.classList.add("visible");
+
+      // Mulai memudar halus (fade-out) sebelum durasi 3 detik berakhir
+      setTimeout(() => {
+        card.style.transition = `opacity ${fadeOutMs}ms ease-out, transform ${fadeOutMs}ms ease-out`;
+        card.classList.add("fading");
+      }, holdBeforeFade);
+
+      // Selesai tampil -> sembunyikan bersih & lanjut antrean berikutnya
+      setTimeout(() => {
+        card.classList.remove("visible", "fading");
+        card.style.display = "none";
+        card.style.transition = "";
+        isPlaying = false;
+        setTimeout(processQueue, 220);
+      }, durationMs);
+    }
+
+    function connectWs() {
+      const proto = location.protocol === "https:" ? "wss:" : "ws:";
+      const ws = new WebSocket(`${proto}//${location.host}/ws/alerts`);
+      ws.onmessage = (evt) => {
+        try {
+          const data = JSON.parse(evt.data);
+          if (data && data.event === "alert") {
+            queue.push(data);
+            processQueue();
+          }
+        } catch (_) {}
+      };
+      ws.onclose = () => setTimeout(connectWs, 2000);
+      ws.onerror = () => { try { ws.close(); } catch (_) {} };
+    }
+
+    connectWs();
+  </script>
+</body>
+</html>
